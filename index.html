@@ -3,11 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Sprint 108 (S108-A1): trava do navegador — só fala com o Supabase de prod e só carrega estes 4 endereços. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; connect-src https://jhwjcbmjtuzthyyrvofs.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Painel de vendas — DuoDPN</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.6.0/dist/tabler-icons.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.6.0/dist/tabler-icons.min.css" integrity="sha384-n41nmb/r0ms9G3STq9cmdK7R/pui2uVc8Z629ClRXJ6s+1FBcDslWS/bHr38/zL9" crossorigin="anonymous">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous"></script>
 <style>
 :root {
   --green: #58CC02;
@@ -253,6 +256,10 @@ function doLogout() {
   document.getElementById('loginErr').textContent = '';
 }
 
+// Sprint 108 (S108-A1): todo texto que vem do banco passa por esc() antes de entrar no HTML
+// (o nome e o e-mail do comprador são escritos por ele na Kiwify).
+function esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
 function fmt(c) { return 'R$ ' + (c/100).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 function fmtD(iso) { return iso ? new Date(iso).toLocaleDateString('pt-BR') : '—'; }
 function accSt(s) {
@@ -338,11 +345,11 @@ function renderTable() {
   a.innerHTML = `<table>
     <thead><tr><th>Email</th><th>Nome</th><th>Tipo</th><th>Valor</th><th>Status</th><th>Data</th><th>Acesso</th></tr></thead>
     <tbody>${f.map(s=>`<tr>
-      <td>${s.email||'—'}</td>
-      <td>${s.customer_name||'—'}</td>
-      <td><span class="badge b-${s.product_type}">${tl[s.product_type]||s.product_type}</span></td>
+      <td>${esc(s.email)||'—'}</td>
+      <td>${esc(s.customer_name)||'—'}</td>
+      <td><span class="badge b-${esc(s.product_type)}">${esc(tl[s.product_type]||s.product_type)}</span></td>
       <td>${s.amount_cents?fmt(s.amount_cents):'—'}</td>
-      <td><span class="badge b-${s.status}">${sl[s.status]||s.status}</span></td>
+      <td><span class="badge b-${esc(s.status)}">${esc(sl[s.status]||s.status)}</span></td>
       <td>${fmtD(s.sale_date)}</td>
       <td>${accBadge(s)}</td>
     </tr>`).join('')}</tbody></table>`;
