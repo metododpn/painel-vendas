@@ -146,6 +146,7 @@ tr:hover td { background: #fafdf6; }
       <option value="">Todos os tipos</option>
       <option value="founder">Curso — turma fundadora</option>
       <option value="regular">Curso — turma normal</option>
+      <option value="course">Curso — sem valor</option>
       <option value="renewal">Renovação</option>
       <option value="unknown">Sem classificação</option>
     </select>
@@ -167,15 +168,20 @@ tr:hover td { background: #fafdf6; }
 // Sprint 111, item 153: precos atuais, turma fundadora x normal, renovacoes por ano; sem e-mail e nome
 // do comprador (S111-A4 — a funcao nao manda mais esses dados; quem e quem: painel da Kiwify); so leitura (S108-A20).
 const FN = 'https://jhwjcbmjtuzthyyrvofs.supabase.co/functions/v1/sales-dashboard';
-const VAGAS_FUNDADORA = 40;          // as 40 primeiras vendas pagas do curso, pela ordem de aprovacao (decisao 17/12)
+// Sprint 112, item 153b: turma pelo VALOR PAGO (S111-A8) — curso pago acima de R$ 0 e abaixo de R$ 297 = fundadora;
+// 40 e so meta interna (decisao 17/12: a comunicacao nao cita numero de vagas). Vencendo/Expirados contam ALUNOS,
+// calculados pela funcao (?resumo=alunos), sem nenhum id na pagina (S111-A7). Rosca vazia em cinza (S111-A6).
+const META_FUNDADORA = 40;
+const PRECO_NORMAL_CENTS = 29700;
 const PRECO = { founder: 'R$ 197', regular: 'R$ 297', renewal: 'R$ 239,90' };
 let TK = '';
 let sales = [];
+let resumo = { vencendo: 0, expirados: 0 };
 let ch1 = null, ch2 = null;
 let anoRenov = String(new Date().getFullYear());
 
-async function api() {
-  const r = await fetch(FN, { method: 'GET', headers: { 'x-dashboard-token': TK } });
+async function api(q = '') {
+  const r = await fetch(FN + q, { method: 'GET', headers: { 'x-dashboard-token': TK } });
   if (r.status === 401) throw new Error('Unauthorized');
   if (!r.ok) throw new Error('Erro ' + r.status);
   return r.json();
@@ -196,7 +202,7 @@ async function doLogin() {
 }
 
 function doLogout() {
-  TK = ''; sales = [];
+  TK = ''; sales = []; resumo = { vencendo: 0, expirados: 0 };
   document.getElementById('dash').style.display = 'none';
   document.getElementById('loginPage').style.display = 'flex';
   document.getElementById('tokenInput').value = '';
@@ -222,20 +228,21 @@ function accBadge(s) {
   return `<span class="badge b-active">${e}</span>`;
 }
 
-// Turma: as VAGAS_FUNDADORA primeiras vendas PAGAS do curso, pela data de aprovacao (sem ela, a da venda).
-// Venda reembolsada nao ocupa vaga. Curso nao pago fica so "course".
+// Turma pelo valor pago (nao muda para tras com reembolso). Curso de R$ 0 (cortesia) ou sem valor fica so "course".
 function classificar() {
-  sales.forEach(s => { s.kind = s.product_type === 'renewal' ? 'renewal' : s.product_type === 'course' ? 'course' : 'unknown'; });
-  sales.filter(s => s.kind === 'course' && s.status === 'paid')
-    .sort((a, b) => new Date(a.approved_date || a.sale_date) - new Date(b.approved_date || b.sale_date))
-    .forEach((s, i) => { s.kind = i < VAGAS_FUNDADORA ? 'founder' : 'regular'; });
+  sales.forEach(s => {
+    if (s.product_type === 'renewal') { s.kind = 'renewal'; return; }
+    if (s.product_type !== 'course') { s.kind = 'unknown'; return; }
+    const v = s.amount_cents || 0;
+    s.kind = v <= 0 ? 'course' : v < PRECO_NORMAL_CENTS ? 'founder' : 'regular';
+  });
 }
 
 function renderMetrics() {
   const p = sales.filter(s => s.status === 'paid');
   const rev = p.reduce((a,s) => a + (s.net_amount_cents || s.amount_cents || 0), 0);
-  const exp = sales.filter(s => s.expiring_soon && s.status === 'paid').length;
-  const dead = sales.filter(s => accSt(s) === 'expired' && s.status === 'paid').length;
+  const exp = resumo.vencendo;
+  const dead = resumo.expirados;
   const nf = p.filter(s => s.kind === 'founder').length;
   const nn = p.filter(s => s.kind === 'regular').length;
   const ren = p.filter(s => s.kind === 'renewal');
@@ -245,11 +252,11 @@ function renderMetrics() {
   const opts = anos.map(a => `<option value="${esc(a)}"${a === anoRenov ? ' selected' : ''}>${esc(a)}</option>`).join('');
   document.getElementById('metricsArea').innerHTML = `
     <div class="metric m-green"><div class="lab">Receita líquida</div><div class="val">${fmt(rev)}</div><div class="hint">${p.length} vendas pagas</div></div>
-    <div class="metric"><div class="lab">Turma fundadora</div><div class="val">${nf} <span style="font-size:14px;color:var(--text2)">/ ${VAGAS_FUNDADORA}</span></div><div class="hint">${PRECO.founder} cada</div></div>
+    <div class="metric"><div class="lab">Turma fundadora</div><div class="val">${nf} <span style="font-size:14px;color:var(--text2)">vendas</span></div><div class="hint">meta interna ${META_FUNDADORA} · ${PRECO.founder}</div></div>
     <div class="metric"><div class="lab">Turma normal</div><div class="val">${nn}</div><div class="hint">${PRECO.regular} cada</div></div>
     <div class="metric"><div class="lab">Renovações em <select onchange="anoRenov=this.value;renderMetrics()">${opts}</select></div><div class="val">${nr}</div><div class="hint">${PRECO.renewal} cada</div></div>
-    <div class="metric m-orange"><div class="lab">Vencendo em 30d</div><div class="val">${exp}</div><div class="hint">renovação</div></div>
-    <div class="metric m-red"><div class="lab">Expirados</div><div class="val">${dead}</div><div class="hint">sem renovação</div></div>
+    <div class="metric m-orange"><div class="lab">Vencendo em 30d</div><div class="val">${exp}</div><div class="hint">alunos · renovação</div></div>
+    <div class="metric m-red"><div class="lab">Expirados</div><div class="val">${dead}</div><div class="hint">alunos sem renovação</div></div>
   `;
 }
 
@@ -275,10 +282,11 @@ function renderCharts() {
 
   const tc = [['Turma fundadora',p.filter(s=>s.kind==='founder').length],['Turma normal',p.filter(s=>s.kind==='regular').length],['Renovação',p.filter(s=>s.kind==='renewal').length],['Outros',p.filter(s=>s.kind==='unknown').length]].filter(([,v])=>v>0);
   if (ch2) ch2.destroy();
-  if (!tc.length) tc.push(['Sem dados', 1]);
+  const vazio = !tc.length;
+  if (vazio) tc.push(['Sem dados', 1]);
   ch2 = new Chart(document.getElementById('cType'), {
     type: 'doughnut',
-    data: { labels: tc.map(([k])=>k), datasets: [{ data: tc.map(([,v])=>v), backgroundColor: ['#FF9600','#1CB0F6','#CE82FF','#ccc'], borderWidth: 0 }] },
+    data: { labels: tc.map(([k])=>k), datasets: [{ data: tc.map(([,v])=>v), backgroundColor: vazio ? ['#ccc'] : ['#FF9600','#1CB0F6','#CE82FF','#ccc'], borderWidth: 0 }] },
     options: { responsive:true, maintainAspectRatio:false, cutout:'60%',
       plugins:{ legend:{ position:'bottom', labels:{font:{size:11},boxWidth:10,padding:14} } } }
   });
@@ -309,7 +317,7 @@ function renderTable() {
   const f = getFiltered();
   const a = document.getElementById('tableArea');
   if (!f.length) { a.innerHTML = '<div class="empty">Nenhuma venda encontrada</div>'; return; }
-  const tl = {founder:'Curso · fundadora',regular:'Curso · normal',course:'Curso',renewal:'Renovação',unknown:'Sem tipo'};
+  const tl = {founder:'Curso · fundadora',regular:'Curso · normal',course:'Curso · sem valor',renewal:'Renovação',unknown:'Sem tipo'};
   const tb = {founder:'founder',regular:'course',course:'course',renewal:'renewal',unknown:'unknown'};
   const sl = {paid:'Pago',pending:'Pendente',refunded:'Reembolsado',chargeback:'Chargeback',cancelled:'Cancelado'};
   const pl = {pix:'Pix',credit_card:'Cartão',boleto:'Boleto'};
@@ -327,7 +335,9 @@ function renderTable() {
 }
 
 async function loadData() {
-  sales = await api();
+  const [v, r] = await Promise.all([api(), api('?resumo=alunos')]);
+  sales = v;
+  resumo = { vencendo: Number(r.vencendo) || 0, expirados: Number(r.expirados) || 0 };
   classificar();
   document.getElementById('updatedAt').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   preencherAnos();
